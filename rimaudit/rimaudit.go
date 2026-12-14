@@ -85,11 +85,7 @@ func (middleware *auditImpl) UnaryAuditInterceptor(publisher rimnats.Client) con
 			}
 
 			// Actor
-			event.Actor = &commonv1.Actor{
-				Id:   userClaims.Id,
-				Type: commonv1.ActorType_ACTOR_TYPE_USER,
-				Role: userClaims.GetRole(),
-			}
+			event.Actor = auditActor(userClaims)
 
 			// Resource
 			event.Resource = &auditv1.Resource{
@@ -136,4 +132,19 @@ func New(
 		logger:        logger,
 		resolver:      resolver,
 	}
+}
+
+// auditActor records who called. Roles live in access per tenant, and the
+// token's Keycloak realm roles no longer mean anything, so no role is
+// recorded: the member's roles at any time are in access's assignment history
+// (tenant id + user id + time). Service accounts are recorded as system.
+func auditActor(claims *rimcore.UserAuthClaims) *commonv1.Actor {
+	if claims == nil {
+		return &commonv1.Actor{Type: commonv1.ActorType_ACTOR_TYPE_UNSPECIFIED}
+	}
+	actorType := commonv1.ActorType_ACTOR_TYPE_USER
+	if strings.HasPrefix(claims.PreferredUsername, "service-account-") {
+		actorType = commonv1.ActorType_ACTOR_TYPE_SYSTEM
+	}
+	return &commonv1.Actor{Id: claims.Id, Name: claims.PreferredUsername, Type: actorType}
 }
